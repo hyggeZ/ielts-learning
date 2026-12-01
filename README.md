@@ -6,6 +6,8 @@
 
 打开 `index.html` 即可离线阅读；同一文件可由 GitHub Pages 托管。两个页面不依赖第三方 CDN。云端词库同步需要通过 HTTP(S) 打开网页，并连接用户自己的 Supabase 项目。
 
+自托管时也可以构建使用同一份 SQLite 词库的页面，见[服务器词库部署说明](server/README.md)。
+
 `words.html` 单词本与作文页共用当前浏览器的词库。词只会由主动导入或点击作文注释星星添加。登录同一云端账号后，单词可在设备间同步；首次连接会让用户选择使用云端词库或合并本机词库。`cloud-config.js` 为空时仍是本地模式。详细语义见 [词库说明](docs/VOCABULARY.md)，部署步骤见 [云端后端说明](supabase/README.md)。
 
 ## 使用

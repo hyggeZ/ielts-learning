@@ -1,17 +1,72 @@
-from pathlib import Path
+import argparse
 import json
-R=Path(__file__).resolve().parents[1]
-data=json.loads((R/'content/essays.json').read_text(encoding='utf-8'))
-template=(R/'index.template.html').read_text(encoding='utf-8')
-html=template.replace('/*STYLE*/',(R/'style.css').read_text(encoding='utf-8')).replace('/*ESSAYS*/',json.dumps(data,ensure_ascii=False).replace('</','<\\/')).replace('/*IMPORT*/',(R/'text-import.js').read_text(encoding='utf-8')).replace('/*VOCAB_STORE*/',(R/'vocab-store.js').read_text(encoding='utf-8')).replace('/*CLOUD_CONFIG*/',(R/'cloud-config.js').read_text(encoding='utf-8')).replace('/*VOCAB_CLOUD*/',(R/'vocab-cloud.js').read_text(encoding='utf-8')).replace('/*CLOUD_AUTH*/',(R/'cloud-auth.js').read_text(encoding='utf-8')).replace('/*ESSAY_VOCAB*/',(R/'essay-vocab.js').read_text(encoding='utf-8')).replace('/*APP*/',(R/'app.js').read_text(encoding='utf-8'))
-(R/'index.html').write_text(html,encoding='utf-8')
-print('Built index.html:',len(html.encode('utf-8')),'bytes,',len(data),'essays')
+from pathlib import Path
 
-word_html=(R/'words.template.html').read_text(encoding='utf-8')
-for marker,file in [('WORD_STYLE','words.css'),('VOCAB_STORE','vocab-store.js'),('CLOUD_CONFIG','cloud-config.js'),('VOCAB_CLOUD','vocab-cloud.js'),('CLOUD_AUTH','cloud-auth.js'),('VOCAB_IMPORT','vocab-import.js'),('VOCAB_DECK','vocab-deck.js'),('WORD_APP','words.js'),('XLSX_ZIP','node_modules/fflate/umd/index.js')]:
-    source=(R/file).read_text(encoding='utf-8')
-    if marker=='XLSX_ZIP':
-        source='/*! fflate 0.8.2\n'+(R/'node_modules/fflate/LICENSE').read_text(encoding='utf-8')+'\n*/\n'+source
-    word_html=word_html.replace('/*'+marker+'*/',source.replace('</script','<\\/script'))
-(R/'words.html').write_text(word_html,encoding='utf-8')
-print('Built words.html:',len(word_html.encode('utf-8')),'bytes')
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(name):
+    return (ROOT / name).read_text(encoding='utf-8')
+
+
+def render(template, values):
+    html = read(template)
+    for marker, source in values.items():
+        html = html.replace(f'/*{marker}*/', source)
+    return html
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--server-vocabulary', action='store_true')
+    parser.add_argument('--output-dir', type=Path, default=ROOT)
+    args = parser.parse_args()
+    output = args.output_dir.resolve()
+    if args.server_vocabulary and output == ROOT:
+        parser.error('Use a separate --output-dir for the server vocabulary build.')
+    output.mkdir(parents=True, exist_ok=True)
+
+    store = read('vocab-store.js')
+    cloud_config = read('cloud-config.js')
+    word_style = read('words.css')
+    if args.server_vocabulary:
+        store = 'window.IeltsServerVocabulary=true;\n' + store
+        cloud_config = 'window.IeltsCloudConfig=Object.freeze({});'
+        word_style += '\n#word-cloud-toggle{display:none}\n'
+    shared = {
+        'VOCAB_STORE': store,
+        'CLOUD_CONFIG': cloud_config,
+        'VOCAB_CLOUD': read('vocab-cloud.js'),
+        'CLOUD_AUTH': read('cloud-auth.js'),
+    }
+    essays = json.loads(read('content/essays.json'))
+    essay_html = render('index.template.html', {
+        'STYLE': read('style.css'),
+        'ESSAYS': json.dumps(essays, ensure_ascii=False).replace('</', '<\\/'),
+        'IMPORT': read('text-import.js'),
+        **shared,
+        'ESSAY_VOCAB': read('essay-vocab.js'),
+        'APP': read('app.js'),
+    })
+    zip_source = '/*! fflate 0.8.2\n' + read('node_modules/fflate/LICENSE') + '\n*/\n'
+    word_sources = {
+        'WORD_STYLE': word_style,
+        **shared,
+        'VOCAB_IMPORT': read('vocab-import.js'),
+        'VOCAB_DECK': read('vocab-deck.js'),
+        'WORD_APP': read('words.js'),
+        'XLSX_ZIP': zip_source + read('node_modules/fflate/umd/index.js'),
+    }
+    word_html = render('words.template.html', {
+        marker: source.replace('</script', '<\\/script') for marker, source in word_sources.items()
+    })
+    if args.server_vocabulary:
+        word_html = word_html.replace('词库保存在当前浏览器。', '词库保存在服务器。')
+
+    for name, html in [('index.html', essay_html), ('words.html', word_html)]:
+        (output / name).write_bytes(html.encode('utf-8'))
+        print(f'Built {name}: {len(html.encode("utf-8"))} bytes')
+
+
+if __name__ == '__main__':
+    main()
